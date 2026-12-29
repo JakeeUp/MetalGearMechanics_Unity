@@ -367,6 +367,12 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     // Detection (NonAlloc)
     // ============================
 
+    /// <summary>
+    /// Validates line of sight to a candidate <see cref="IPointOfInterest"/> inside the vision cone:
+    /// 1. Checks the forward dot product against <see cref="cachedFovAngleCos"/> (half-angle <see cref="fovAngle"/>).
+    /// 2. Casts a ray from eye height (y + 1m) using <see cref="ignoreForDetection"/> (excluding layers 12 and 13).
+    /// 3. Confirms the ray hit an <see cref="IPointOfInterest"/> and notifies it via <see cref="IPointOfInterest.OnDetect"/>.
+    /// </summary>
     bool RaycastToTarget(IPointOfInterest poi)
     {
         Vector3 poiPos = poi.GetTransform().position;
@@ -392,6 +398,11 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
         return pointOfInterest.OnDetect(this);
     }
 
+    /// <summary>
+    /// Broad-phase vision check: queries colliders on <see cref="controllerLayer"/> within
+    /// <see cref="fovRadius"/> into the shared <see cref="detectionBuffer"/>, skips self, and runs
+    /// <see cref="RaycastToTarget"/> until a point of interest is positively detected.
+    /// </summary>
     internal void HandleDetection()
     {
         int count = Physics.OverlapSphereNonAlloc(mTransform.position, fovRadius, detectionBuffer, controllerLayer);
@@ -407,10 +418,26 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
         }
     }
 
+    private void OnDrawGizmosSelected()
+    {
+        Vector3 origin = transform.position + Vector3.up;
+        Gizmos.color = isAgressive ? Color.red : Color.yellow;
+        Gizmos.DrawWireSphere(origin, fovRadius);
+
+        Vector3 leftBoundary = Quaternion.Euler(0f, -fovAngle, 0f) * transform.forward * fovRadius;
+        Vector3 rightBoundary = Quaternion.Euler(0f, fovAngle, 0f) * transform.forward * fovRadius;
+        Gizmos.DrawLine(origin, origin + leftBoundary);
+        Gizmos.DrawLine(origin, origin + rightBoundary);
+    }
+
     // ============================
     // Public API — Player Detection
     // ============================
 
+    /// <summary>
+    /// Called by the player's <see cref="IPointOfInterest.OnDetect"/> when spotted in the vision cone.
+    /// Refreshes the alarm timer, locks onto the player, records their position, and enters CautionState.
+    /// </summary>
     public void OnDetectPlayer(Controller targetPlayer)
     {
         alarmTimer = AlarmDuration;
@@ -419,6 +446,10 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
         SetToCautiousState();
     }
 
+    /// <summary>
+    /// Transitions an unalerted guard into the "?!" CautionState (or flags GrabbedState as alerted)
+    /// and broadcasts the last known position to nearby guards within 15m.
+    /// </summary>
     public void SetToCautiousState(bool force = false)
     {
         if (isAgressive && !force)
