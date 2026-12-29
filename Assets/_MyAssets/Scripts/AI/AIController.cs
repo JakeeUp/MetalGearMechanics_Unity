@@ -86,6 +86,8 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     public float fovRadius = 20;
     [Range(0f, 180f), Tooltip("Half-angle in degrees of the forward vision cone.")]
     public float fovAngle = 45;
+    [Min(0f), Tooltip("Minimum seconds between broad-phase OverlapSphere detection scans (0 runs every frame).")]
+    public float detectionInterval = 0.1f;
 
     // ============================
     // Combat
@@ -202,7 +204,9 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     // ============================
 
     float cachedFovAngleCos;
+    float cachedSqrFovRadius;
     float sqrAttackDistance;
+    float nextDetectionTime;
 
     // ============================
     // Lifecycle
@@ -230,11 +234,24 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
         ignoreForDetection = ~(1 << 12 | 1 << 13);
         currentHealth = maxHealth;
 
-        cachedFovAngleCos = Mathf.Cos(fovAngle * Mathf.Deg2Rad);
-        sqrAttackDistance = attackDistance * attackDistance;
+        RefreshCachedDetectionValues();
+        // Stagger initial detection scans across guards so they do not all query physics on the same frame.
+        nextDetectionTime = detectionInterval > 0f ? Time.time + Random.Range(0f, detectionInterval) : 0f;
 
         if (CurrentState == null)
             ChangeState(patrolState);
+    }
+
+    private void OnValidate()
+    {
+        RefreshCachedDetectionValues();
+    }
+
+    void RefreshCachedDetectionValues()
+    {
+        cachedFovAngleCos = Mathf.Cos(fovAngle * Mathf.Deg2Rad);
+        cachedSqrFovRadius = fovRadius * fovRadius;
+        sqrAttackDistance = attackDistance * attackDistance;
     }
 
     private void Update()
@@ -375,9 +392,18 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     /// </summary>
     bool RaycastToTarget(IPointOfInterest poi)
     {
-        Vector3 poiPos = poi.GetTransform().position;
-        Vector3 dir = poiPos - mTransform.position;
-        dir.Normalize();
+        Transform targetTransform = poi.GetTransform();
+        if (targetTransform == null)
+            return false;
+
+        Vector3 toTarget = targetTransform.position - mTransform.position;
+        float sqrDist = toTarget.sqrMagnitude;
+        // Early-out using squared distance before taking a square root for normalization.
+        if (sqrDist <= 0.0001f || sqrDist > cachedSqrFovRadius)
+            return false;
+
+        float dist = Mathf.Sqrt(sqrDist);
+        Vector3 dir = toTarget / dist;
 
         // Fast angle check using dot product instead of Vector3.Angle
         float dot = Vector3.Dot(mTransform.forward, dir);
@@ -387,10 +413,16 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
         Vector3 origin = mTransform.position;
         origin.y += 1;
 
-        if (!Physics.Raycast(origin, dir, out RaycastHit hit, 100, ignoreForDetection))
+        // Cap raycast length to the target distance (clamped to fovRadius) instead of casting 100m.
+        float rayDistance = Mathf.Min(dist + 0.5f, fovRadius);
+        if (!Physics.Raycast(origin, dir, out RaycastHit hit, rayDistance, ignoreForDetection))
             return false;
 
-        IPointOfInterest pointOfInterest = hit.transform.GetComponentInParent<IPointOfInterest>();
+        // Avoid a redundant GetComponentInParent lookup when the ray hits the candidate POI directly.
+        IPointOfInterest pointOfInterest =
+            (hit.transform == targetTransform || hit.transform.IsChildOf(targetTransform))
+                ? poi
+                : hit.transform.GetComponentInParent<IPointOfInterest>();
         if (pointOfInterest == null)
             return false;
 
@@ -402,9 +434,17 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     /// Broad-phase vision check: queries colliders on <see cref="controllerLayer"/> within
     /// <see cref="fovRadius"/> into the shared <see cref="detectionBuffer"/>, skips self, and runs
     /// <see cref="RaycastToTarget"/> until a point of interest is positively detected.
+    /// Throttled by <see cref="detectionInterval"/> to avoid redundant per-frame physics overlap queries.
     /// </summary>
     internal void HandleDetection()
     {
+        if (detectionInterval > 0f)
+        {
+            if (Time.time < nextDetectionTime)
+                return;
+            nextDetectionTime = Time.time + detectionInterval;
+        }
+
         int count = Physics.OverlapSphereNonAlloc(mTransform.position, fovRadius, detectionBuffer, controllerLayer);
 
         for (int i = 0; i < count; i++)
