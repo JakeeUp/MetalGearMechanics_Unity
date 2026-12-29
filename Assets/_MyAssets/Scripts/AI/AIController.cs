@@ -21,15 +21,19 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     // ============================
 
     public float currentHealth { get; private set; }
+    [Header("Health")]
+    [Min(1f), Tooltip("Starting and maximum health for this guard.")]
     public float maxHealth = 100f;
 
     // ============================
     // Waypoints
     // ============================
 
-    [Header("Waypoint Index")]
+    [Header("Patrol Waypoints")]
     [Space(5)]
+    [Min(0), Tooltip("Index into the waypoints array where patrol begins or currently points.")]
     public int index;
+    [Tooltip("Ordered patrol route the guard walks while unalerted.")]
     public Waypoint[] waypoints;
 
     // ============================
@@ -58,22 +62,29 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     // Timers
     // ============================
 
-    [Header("Wait Timer")]
+    [Header("Alert Timers")]
     [Space(5)]
+    [Min(0f), Tooltip("Remaining seconds before an alerted guard stands down and returns to patrol.")]
     public float alarmTimer;
+    [Min(0f), Tooltip("Duration of the initial '?!/caution' pause when first reacting to a stimulus or between bursts.")]
     public float cautionTimerNormal = .7f;
     const float AlarmDuration = 25f;
 
     // ============================
-    // Movement
+    // Movement & Vision
     // ============================
 
-    [Header("Attributes")]
+    [Header("Movement & Vision")]
     [Space(5)]
+    [Min(0f), Tooltip("NavMeshAgent speed while patrolling.")]
     public float normalSpeed = 2;
+    [Min(0f), Tooltip("NavMeshAgent speed while alerted (chasing or searching).")]
     public float aggressiveSpeed = 4;
+    [Min(0.01f), Tooltip("Time factor controlling how quickly the guard rotates toward targets or waypoint look angles.")]
     public float rotateSpeed = .5f;
+    [Min(0f), Tooltip("Maximum distance in meters at which the guard can detect points of interest.")]
     public float fovRadius = 20;
+    [Range(0f, 180f), Tooltip("Half-angle in degrees of the forward vision cone.")]
     public float fovAngle = 45;
 
     // ============================
@@ -82,9 +93,13 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
 
     [Header("Attack Attributes")]
     [Space(5)]
-    [SerializeField] private float damageAmount = 10f;
+    [SerializeField, Min(0f), Tooltip("Damage dealt per shot fired by this guard.")]
+    private float damageAmount = 10f;
+    [Min(0f), Tooltip("Random spread applied to enemy weapon shots.")]
     public float weaponSpread = .3f;
+    [Min(1), Tooltip("Shots fired before triggering a reload animation.")]
     public int magBullets = 40;
+    [Min(0), Tooltip("Counter tracking how many times the guard has struggled while grabbed.")]
     public int timesStruggle;
     float lastCautionPlayed;
 
@@ -94,6 +109,7 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
         set { damageAmount = value; }
     }
 
+    [Min(0f), Tooltip("Distance in meters at which the guard stops chasing and begins firing.")]
     public float attackDistance = 5;
     internal Vector3 lastKnownPosition;
     internal Vector3 lastKnownDirection;
@@ -108,7 +124,11 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     // UI
     // ============================
 
+    [Header("Alert Indicator UI")]
+    [Space(5)]
+    [Tooltip("World-space text displaying '?' or '?!' above the guard.")]
     public TextMeshPro emotionText;
+    [Tooltip("Root GameObject toggled active when showing an alert icon.")]
     public GameObject emotionObj;
 
     // ============================
@@ -124,7 +144,11 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
     // Shooting
     // ============================
 
+    [Header("Shooting")]
+    [Space(5)]
+    [Min(0.01f), Tooltip("Seconds between individual shots within a firing burst.")]
     public float fireRate = .1f;
+    [Tooltip("Optional muzzle flash particle effect played when firing.")]
     public ParticleSystem muzzleFire;
 
     // ============================
@@ -133,15 +157,22 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
 
     [Header("Scan Settings")]
     [Space(5)]
+    [Min(0f), Tooltip("Minimum seconds spent scanning a direction during SearchState.")]
     public float minScanTime = 1;
+    [Min(0f), Tooltip("Maximum seconds spent scanning a direction during SearchState.")]
     public float maxScanTime = 3;
 
     // ============================
     // Detection
     // ============================
 
+    [Header("Detection & Effects")]
+    [Space(5)]
+    [Tooltip("Transform used by other guards to identify this guard as a point of interest (e.g., when dead).")]
     public Transform poiTransform;
+    [Tooltip("True once this guard has positively detected a point of interest via raycast.")]
     public bool spotted;
+    [Tooltip("Object pool key for the impact effect spawned when this guard is shot.")]
     public string hitFx = "blood";
 
     // ============================
@@ -511,7 +542,10 @@ public class AIController : MonoBehaviour, IShootable, IPointOfInterest
 [System.Serializable]
 public class Waypoint
 {
+    [Tooltip("World transform the guard walks to for this patrol stop.")]
     public Transform targetPosition;
+    [Tooltip("Euler rotation the guard turns toward while waiting at this waypoint.")]
     public Vector3 lookEulers;
+    [Min(0f), Tooltip("Seconds to wait at this waypoint before advancing to the next one.")]
     public float waitTime;
 }
